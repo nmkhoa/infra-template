@@ -1,0 +1,61 @@
+name: Deploy Frontend (develop)
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+jobs:
+  build-deploy:
+    runs-on: [self-hosted, frontend]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load infra config (host)
+        run: |
+          if [ -f /etc/infra/config.env ]; then grep -Ev '^\s*#' /etc/infra/config.env > /tmp/infra.env; else echo "Missing /etc/infra/config.env"; exit 1; fi
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: 'pnpm'
+
+      - name: Install deps
+        run: |
+          if [ -f pnpm-lock.yaml ]; then npm i -g pnpm && pnpm install
+          elif [ -f package-lock.json ]; then npm ci
+          else npm install
+          fi
+
+      - name: Build
+        run: npm run build
+
+      - name: Publish static to host (atomic)
+        run: |
+          . /tmp/infra.env
+          HOST_WEBROOT="${HOST_WEBROOT:-/var/www}"
+          OUT=""
+          if [ -d ./dist ]; then OUT=./dist; fi
+          if [ -d ./build ]; then OUT=./build; fi
+          if [ -z "$OUT" ]; then echo "No build output"; exit 1; fi
+          TMP=$(mktemp -d)
+          rsync -a --delete "$OUT"/ "$TMP"/
+          sudo mkdir -p "$HOST_WEBROOT"
+          sudo chown $(id -u):$(id -g) "$HOST_WEBROOT" || true
+          rsync -a --delete "$TMP"/ "$HOST_WEBROOT"/
+          rm -rf "$TMP"
+          echo "Published to $HOST_WEBROOT"
+
+      - name: Verify (optional)
+        run: |
+          . /tmp/infra.env
+          if [ -n "$FRONTEND_DOMAIN" ]; then
+            for i in $(seq 1 10); do
+              if curl -sS --fail "https://$FRONTEND_DOMAIN/" -o /tmp/front; then echo "Frontend OK"; exit 0; fi
+              sleep 5
+            done
+            echo "Frontend check failed"; exit 1
+          fi

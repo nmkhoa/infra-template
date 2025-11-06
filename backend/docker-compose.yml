@@ -1,0 +1,38 @@
+version: "3.8"
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: backend-api:latest
+    container_name: backend-api
+    restart: always
+    env_file:
+      - .env
+    networks:
+      - web
+      - internal
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.api.rule=Host(`${API_DOMAIN}`)"
+      - "traefik.http.routers.api.entrypoints=websecure"
+      - "traefik.http.routers.api.tls.certresolver=leresolver"
+      - "traefik.http.services.api.loadbalancer.server.port=3333"
+
+  redis:
+    image: redis:7-alpine
+    container_name: backend-redis
+    restart: always
+    volumes:
+      - redis-data:/data
+    networks:
+      - internal
+
+volumes:
+  redis-data:
+
+networks:
+  web:
+    external: true
+  internal:
+    driver: bridge

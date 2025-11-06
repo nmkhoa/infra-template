@@ -1,0 +1,54 @@
+version: '3.8'
+
+services:
+    runner-frontend:
+        image: myoung34/github-runner:latest
+        container_name: runner-frontend
+        restart: always
+        env_file:
+            - ./config.env
+        environment:
+            RUNNER_SCOPE: repo
+            RUNNER_NAME_PREFIX: ${RUNNER_FRONTEND_PREFIX}
+            LABELS: ${RUNNER_FRONTEND_LABEL}
+            REPO_URL: ${FRONTEND_REPO}
+            EPHEMERAL: '1'
+            ACCESS_TOKEN: '${GITHUB_RUNNER_PAT}'
+        volumes:
+            - ${HOST_WEBROOT}:/var/www # host webroot (RW)
+            - ./config.env:/etc/infra/config.env:ro # mount config for runner access
+        deploy:
+            replicas: 1
+            resources:
+                limits:
+                    cpus: '1'
+                    memory: 6G
+                reservations:
+                    memory: 4G
+
+    runner-backend:
+        image: myoung34/github-runner:latest
+        container_name: runner-backend
+        restart: always
+        env_file:
+            - ./config.env
+        environment:
+            RUNNER_SCOPE: repo
+            RUNNER_NAME_PREFIX: ${RUNNER_BACKEND_PREFIX}
+            LABELS: ${RUNNER_BACKEND_LABEL}
+            REPO_URL: ${BACKEND_REPO}
+            EPHEMERAL: '1'
+            ACCESS_TOKEN: '${GITHUB_RUNNER_PAT}'
+        volumes:
+            - /var/run/docker.sock:/var/run/docker.sock # backend runner needs docker
+            - ${HOST_BACKEND_CONFIG}:/opt/backended-config # host backend config (where .env lives)
+            - ./config.env:/etc/infra/config.env:ro
+        deploy:
+            replicas: 1
+            resources:
+                limits:
+                    cpus: '1'
+                    memory: 2G
+                reservations:
+                    cpus: '0.2'
+                    memory: 256M

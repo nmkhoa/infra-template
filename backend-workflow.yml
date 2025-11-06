@@ -1,0 +1,50 @@
+name: Deploy Backend (develop)
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, backend]
+    concurrency:
+      group: deploy-backend-develop
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load infra config (host)
+        run: |
+          if [ -f /etc/infra/config.env ]; then grep -Ev '^\s*#' /etc/infra/config.env > /tmp/infra.env; else echo "Missing /etc/infra/config.env"; exit 1; fi
+
+      - name: Copy host backend .env
+        run: |
+          . /tmp/infra.env
+          if [ -f "$HOST_BACKEND_CONFIG/.env" ]; then cp "$HOST_BACKEND_CONFIG/.env" .env; else echo "$HOST_BACKEND_CONFIG/.env missing"; exit 1; fi
+
+      - name: Stop previous
+        run: docker compose down || true
+
+      - name: Build images
+        run: docker compose build --pull
+
+      - name: Ensure network
+        run: docker network create ${WEB_NETWORK_NAME:-web} || true
+
+      - name: Start services
+        run: docker compose up -d
+
+      - name: Healthcheck
+        run: |
+          . /tmp/infra.env
+          if [ -n "$API_DOMAIN" ]; then
+            for i in $(seq 1 12); do
+              if curl -sS --fail "https://$API_DOMAIN/health" -o /tmp/api; then echo "API OK"; cat /tmp/api; exit 0; fi
+              sleep 5
+            done
+            docker logs traefik --tail 200
+            exit 1
+          fi
